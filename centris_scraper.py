@@ -41,7 +41,6 @@ MONGO_URI        = os.environ["MONGODB_URI"]
 MONGO_DB         = os.getenv("MONGO_DB", "centris")
 MONGO_COLLECTION = os.getenv("MONGO_COLLECTION", "locations")
 CYCLE_SLEEP      = int(os.getenv("CYCLE_SLEEP", "86400"))   # seconds between full runs
-MAX_PAGES        = int(os.getenv("MAX_PAGES", "9999"))      # 9999 = no limit
 MAX_DETAILS      = int(os.getenv("MAX_DETAILS", "999999"))  # 999999 = no limit
 SCRAPE_24H_SKIP  = os.getenv("SCRAPE_24H_SKIP", "true").lower() == "true"
 
@@ -423,7 +422,7 @@ def scrape_and_store(urls: list[str], batch_size: int = 10):
 # SEARCH → SCRAPE → STORE (full pipeline)
 # ──────────────────────────────────────────────
 
-async def full_pipeline(search_url: str, max_pages: int = 2, max_details: int = 20):
+async def full_pipeline(search_url: str, max_details: int = 20):
     """
     1. Scrape search results (Playwright) → get URLs
     2. Scrape each detail page (requests) → extract data
@@ -479,11 +478,11 @@ async def full_pipeline(search_url: str, max_pages: int = 2, max_details: int = 
         current_url = page.url
 
         consecutive_empty = 0
-        MAX_CONSECUTIVE_EMPTY = 5  # stop if N pages in a row yield no new URLs
+        MAX_CONSECUTIVE_EMPTY = 10
 
-        while not done and pg < max_pages:
+        while not done:
             pg += 1
-            print(f"\n📄 Search page {pg}/{max_pages}")
+            print(f"\n📄 Search page {pg}")
 
             links = await page.eval_on_selector_all(
                 "a[href*='~']",
@@ -501,13 +500,10 @@ async def full_pipeline(search_url: str, max_pages: int = 2, max_details: int = 
             if len(new_links) == 0:
                 consecutive_empty += 1
                 if consecutive_empty >= MAX_CONSECUTIVE_EMPTY:
-                    print(f"  {MAX_CONSECUTIVE_EMPTY} consecutive empty pages — stopping pagination.")
+                    print(f"  {MAX_CONSECUTIVE_EMPTY} consecutive pages with no new URLs — pagination complete.")
                     break
             else:
                 consecutive_empty = 0
-
-            if pg >= max_pages:
-                break
 
             # Find next page button
             next_btn = await page.query_selector(
@@ -578,6 +574,5 @@ if __name__ == "__main__":
     print(f"{'=' * 60}")
     asyncio.run(full_pipeline(
         search_url=CENTRIS_SEARCH_URL,
-        max_pages=MAX_PAGES,
         max_details=MAX_DETAILS,
     ))
